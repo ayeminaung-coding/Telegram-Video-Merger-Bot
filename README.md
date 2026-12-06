@@ -95,6 +95,7 @@ Copy `.env.example` to `.env` and fill it in:
 | `SEND_AS` | no | `video` (plays in Telegram) or `document` (file) |
 | `MERGE_MODE` | no | `fast` (default) or `safe` (always converts everything; slow) |
 | `OFFLINE_WARN_HOURS` | no | Warn users after the bot was off this long (default 6) |
+| `TZ` | no | Time zone for times the bot shows, e.g. `Asia/Yangon` (Docker only) |
 
 ## 5. First run
 

@@ -1,16 +1,44 @@
-.superpowers/
+# Secrets: never commit (keep .env.example)
 .env
+.env.*
+!.env.example
 *.session
 *.session-journal
+
+# Bot data and temporary merge files
+data/
+downloads/
 *.db
 *.db-wal
 *.db-shm
-downloads/
-data/
+
+# Videos (downloaded or merged by hand)
+*.mp4
+*.mkv
+*.mov
+*.ts
+*.webm
+
+# Python
 __pycache__/
 *.pyc
 .venv/
+venv/
 .pytest_cache/
 *.egg-info/
 build/
 dist/
+
+# Logs
+*.log
+
+# Docker local overrides
+docker-compose.override.yml
+
+# Editors, OS and assistant tools
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.claude/
+.superpowers/

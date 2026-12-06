@@ -59,3 +59,13 @@ def test_non_integer_reported():
 def test_check_binaries():
     assert check_binaries(lambda n: None if n == "ffprobe" else "/x") == ["ffprobe"]
     assert check_binaries(lambda n: "/x") == []
+
+
+def test_env_example_has_no_inline_comments():
+    # Docker Compose reads "KEY=   # note" as the value "# note"; keep notes on their own line.
+    from pathlib import Path
+
+    example = Path(__file__).parent.parent / ".env.example"
+    for line in example.read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            assert "#" not in line, line
