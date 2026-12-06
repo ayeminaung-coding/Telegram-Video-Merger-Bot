@@ -117,7 +117,7 @@ async def test_merge_queues_and_enqueues(svc, db, fake_port):
     assert svc.runner.enqueued == [job.id]
     chat, msg_id, text, _ = fake_port.texts[-1]
     assert job.status_msg_id == msg_id
-    assert "2 parts" in text and "position 1" in text
+    assert "2 parts" in text and "Position 1" in text
 
 
 async def test_merge_out_of_order_prompts(svc, db, fake_port):
@@ -371,3 +371,82 @@ async def test_next_batch_after_merge_gets_new_summary(svc, fake_port):
     await settle()
     summaries = [c for c in fake_port.calls if c[0] == "send_text" and "received" in c[2]]
     assert len(summaries) == 2 and "1 parts received" in summaries[1][2]
+
+
+def datas(buttons):
+    return [data for row in buttons for _label, data in row]
+
+
+async def test_language_command_offers_choices(svc):
+    r = await svc.on_language(1)
+    assert datas(r.buttons) == ["lang:en", "lang:my"]
+    assert [label for row in r.buttons for label, _ in row] == ["English", "မြန်မာ"]
+
+
+async def test_choosing_language_switches_that_users_replies(svc):
+    r = await svc.on_callback(1, "lang:my", chat_id=1)
+    assert r.edit and "မြန်မာ" in r.text
+    assert (await svc.on_list(1)).text == "📭 စောင့်နေတဲ့ ဗီဒီယို မရှိပါ။"
+    assert (await svc.on_list(2)).text == "📭 No videos waiting."
+    await svc.on_callback(1, "lang:en", chat_id=1)
+    assert (await svc.on_list(1)).text == "📭 No videos waiting."
+
+
+async def test_unknown_language_ignored(svc, db):
+    r = await svc.on_callback(1, "lang:xx", chat_id=1)
+    assert r.text is None and db.get_language(1) is None
+
+
+async def test_stranger_can_pick_language(svc):
+    await svc.on_callback(555, "lang:my", chat_id=555)
+    r = await svc.on_video(555, 555, vid(user=555))
+    assert "သုံးခွင့်မရှိသေးပါ" in r.text and "555" in r.text
+
+
+async def test_help_opens_guide_menu(svc, db, fake_port):
+    r = await svc.on_help(1)
+    assert "Forward" in r.text and "/merge" in r.text
+    assert set(datas(r.buttons)) == {"guide:merge", "guide:order", "guide:problems",
+                                     "guide:commands", "lang"}
+    admin = make_svc(db, fake_port)
+    assert "guide:admin" in datas((await admin.on_help(9)).buttons)
+
+
+async def test_guide_page_edits_in_place_with_back(svc):
+    r = await svc.on_callback(1, "guide:merge", chat_id=1)
+    assert r.edit and "How to merge" in r.text
+    assert datas(r.buttons) == ["guide:home"]
+    home = await svc.on_callback(1, "guide:home", chat_id=1)
+    assert home.edit and home.text == (await svc.on_help(1)).text
+
+
+async def test_guide_admin_page_only_for_admin(svc):
+    assert (await svc.on_callback(1, "guide:admin", chat_id=1)).text is None
+    assert "/allow" in (await svc.on_callback(9, "guide:admin", chat_id=9)).text
+    assert (await svc.on_callback(1, "guide:bogus", chat_id=1)).text is None
+
+
+async def test_guide_follows_language(svc):
+    await svc.on_callback(1, "lang:my", chat_id=1)
+    r = await svc.on_callback(1, "guide:order", chat_id=1)
+    assert "အစဉ်" in r.text and r.buttons == [[("⬅️ နောက်သို့", "guide:home")]]
+
+
+async def test_language_button_on_guide_shows_choices(svc):
+    r = await svc.on_callback(1, "lang", chat_id=1)
+    assert r.edit and datas(r.buttons) == ["lang:en", "lang:my"]
+
+
+async def test_choosing_language_returns_to_guide(svc):
+    r = await svc.on_callback(1, "lang:my", chat_id=1)
+    assert "guide:merge" in datas(r.buttons)
+
+
+async def test_queued_and_summary_use_users_language(svc, fake_port):
+    await svc.on_callback(1, "lang:my", chat_id=1)
+    await svc.on_video(1, 1, vid(mid=1))
+    await svc.on_video(1, 1, vid(mid=2))
+    await settle()
+    assert "အပိုင်း 2 ခု ရောက်ပြီ" in fake_port.texts[-1][2]
+    await svc.on_merge(1, 1)
+    assert "တန်းစီထားပါပြီ" in fake_port.texts[-1][2]

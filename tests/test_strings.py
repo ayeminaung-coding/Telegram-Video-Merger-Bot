@@ -3,12 +3,16 @@ import string
 from tgmerger.strings import STRINGS, t
 
 REQUIRED = {
-    "help", "not_allowed", "duplicate", "parts_limit", "need_two", "already_merging",
+    "not_allowed", "duplicate", "parts_limit", "need_two", "already_merging",
     "queue_full", "too_big", "queued", "order_prompt", "btn_as_sent", "btn_sort",
     "btn_cancel", "btn_retry", "btn_discard", "downloading", "merging", "uploading",
     "done_caption", "failed", "err_disk", "cancelled", "cleared", "nothing_waiting",
     "list", "status_none", "status", "myid", "restarted", "offline_warn", "allowed",
     "denied", "users", "received", "btn_merge",
+    "err_missing", "language_prompt", "language_set", "btn_language", "btn_back",
+    "guide_home", "guide_merge", "guide_order", "guide_problems", "guide_commands",
+    "guide_admin", "btn_g_merge", "btn_g_order", "btn_g_problems", "btn_g_commands",
+    "btn_g_admin",
 }
 
 

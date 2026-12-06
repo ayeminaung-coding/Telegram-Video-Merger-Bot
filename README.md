@@ -84,7 +84,7 @@ Copy `.env.example` to `.env` and fill it in:
 | `ADMIN_ID` | yes | Your Telegram user ID (see step 5) |
 | `ALLOWED_USER_IDS` | no | Member IDs, comma-separated |
 | `ALLOW_EVERYONE` | no | `true` lets anyone use your bot (default `false`) |
-| `LANGUAGE` | no | `en` or `my` (Burmese) |
+| `LANGUAGE` | no | Default language, `en` or `my` (Burmese). Each person can change their own with `/language` |
 | `DOWNLOAD_DIR` | no | Temporary files (default `./downloads`) |
 | `DATA_DIR` | no | Login session and database (default `./data`) |
 | `MAX_PARTS` | no | Parts per merge (default 200) |
@@ -159,7 +159,8 @@ on** → action **Start a program**:
 | `/cancel` | members | Stop your merge (parts go back to your list), or clear the list |
 | `/status` | members | Your merge's state and place in the queue |
 | `/myid` | anyone | Show your Telegram user ID |
-| `/help` | anyone | How to use the bot |
+| `/help` (or `/start`) | anyone | Guide with buttons: how to merge, order, problems, commands |
+| `/language` | anyone | Choose English or မြန်မာ for yourself |
 | `/allow <id>` / `/deny <id>` / `/users` | admin | Manage members |
 
 ## FAQ
@@ -201,7 +202,7 @@ telemetry, no ads and no branding added to your videos.
 
 **အသုံးပြုပုံ:** ဗီဒီယိုအပိုင်းတွေကို အစဉ်လိုက် forward လုပ်ပါ (အပိုင်းတိုင်းမှာ 👍 ပြပါမယ်)၊ ပြီးရင် `/merge` ပို့ပါ။
 
-**Commands:** `/merge` ပေါင်းမယ် · `/list` စောင့်နေတဲ့ ဗီဒီယိုများ · `/cancel` ရပ်မယ်/ဖျက်မယ် · `/status` အခြေအနေ · `/myid` ကိုယ့် ID · `/allow` `/deny` `/users` (admin အတွက်)
+**Commands:** `/help` လမ်းညွှန် · `/language` ဘာသာစကား · `/merge` ပေါင်းမယ် · `/list` စောင့်နေတဲ့ ဗီဒီယိုများ · `/cancel` ရပ်မယ်/ဖျက်မယ် · `/status` အခြေအနေ · `/myid` ကိုယ့် ID · `/allow` `/deny` `/users` (admin အတွက်)
 
 ## License
 

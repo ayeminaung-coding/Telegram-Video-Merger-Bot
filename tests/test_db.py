@@ -141,3 +141,12 @@ def test_release_job_returns_videos(db):
     db.release_job(job.id)
     assert db.get_job(job.id) is None
     assert [v.message_id for v in db.waiting_videos(1)] == [1, 2]
+
+
+def test_language_pref_roundtrip(db):
+    assert db.get_language(1) is None
+    db.set_language(1, "my")
+    assert db.get_language(1) == "my"
+    db.set_language(1, "en")
+    assert db.get_language(1) == "en"
+    assert db.get_language(2) is None

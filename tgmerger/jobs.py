@@ -125,8 +125,8 @@ class JobRunner:
     def _workdir(self, job_id: int) -> Path:
         return self.cfg.download_dir / str(job_id)
 
-    def _t(self, key: str, **kw) -> str:
-        return t(self.cfg.language, key, **kw)
+    def _t(self, user_id: int, key: str, /, **kw) -> str:
+        return t(self.db.get_language(user_id) or self.cfg.language, key, **kw)
 
     async def run_job(self, job_id: int) -> None:
         job = self.db.get_job(job_id)
@@ -138,7 +138,7 @@ class JobRunner:
         edits: set[asyncio.Task] = set()
         throttle = Throttle(5.0, clock=self.clock)
 
-        cancel_button = [[(self._t("btn_cancel"), f"cancel:{job_id}")]]
+        cancel_button = [[(self._t(job.user_id, "btn_cancel"), f"cancel:{job_id}")]]
 
         def status(text: str, buttons: Buttons | None = None, force: bool = False,
                    cancellable: bool = True) -> None:
@@ -174,15 +174,15 @@ class JobRunner:
             self.db.set_state(job_id, JobState.CANCELLED)
             self.db.release_job(job_id)
             self._running.discard(job_id)
-            await self._safe_edit(job.chat_id, job.status_msg_id, self._t("cancelled"))
+            await self._safe_edit(job.chat_id, job.status_msg_id, self._t(job.user_id, "cancelled"))
         elif error is not None:
-            reason = self._reason(error)
+            reason = self._reason(error, job.user_id)
             self.db.set_state(job_id, JobState.FAILED, error=reason)
             self._running.discard(job_id)
             await self._safe_edit(
-                job.chat_id, job.status_msg_id, self._t("failed", reason=reason),
-                [[(self._t("btn_retry"), f"retry:{job_id}"),
-                  (self._t("btn_discard"), f"discard:{job_id}")]],
+                job.chat_id, job.status_msg_id, self._t(job.user_id, "failed", reason=reason),
+                [[(self._t(job.user_id, "btn_retry"), f"retry:{job_id}"),
+                  (self._t(job.user_id, "btn_discard"), f"discard:{job_id}")]],
             )
 
     def _finish(self, job_id: int) -> None:
@@ -212,7 +212,7 @@ class JobRunner:
             dest = workdir / f"part_{i:03d}.mp4"
 
             def on_progress(cur: int, _tot: int, i=i, base=done_before) -> None:
-                status(self._t("downloading", i=i, n=n, done=human_size(base + cur),
+                status(self._t(job.user_id, "downloading", i=i, n=n, done=human_size(base + cur),
                                total=human_size(total)))
 
             await self._cancellable(
@@ -224,7 +224,7 @@ class JobRunner:
         probes = [await probe(p) for p in raw]
         target = choose_target(probes, self.cfg.merge_mode)
         flags = parts_to_reencode(probes, target)
-        status(self._t("merging", reencode=sum(flags)), force=True)
+        status(self._t(job.user_id, "merging", reencode=sum(flags)), force=True)
 
         # 3. prepare parts, freeing each download as soon as it is converted
         prepared: list[Path] = []
@@ -249,7 +249,7 @@ class JobRunner:
         # 6. upload
         lines = (videos[0].caption_first_line or "").strip().splitlines()
         title = lines[0].strip() if lines else ""
-        caption = self._t("done_caption", title=title, n=n,
+        caption = self._t(job.user_id, "done_caption", title=title, n=n,
                           duration=human_duration(merged_info.duration)).strip()
         for k, piece in enumerate(pieces, 1):
             info = await probe(piece)
@@ -258,7 +258,7 @@ class JobRunner:
 
             def on_upload(cur: int, tot: int) -> None:
                 pct = int(cur * 100 / tot) if tot else 100
-                status(self._t("uploading", percent=pct))
+                status(self._t(job.user_id, "uploading", percent=pct))
 
             await self._cancellable(
                 self.port.send_video(job.chat_id, piece, text, info.duration, info.video.width,
@@ -306,11 +306,11 @@ class JobRunner:
         if edits:
             await asyncio.gather(*list(edits), return_exceptions=True)
 
-    def _reason(self, exc: Exception) -> str:
+    def _reason(self, exc: Exception, user_id: int) -> str:
         if isinstance(exc, DiskSpaceError):
-            return self._t("err_disk", need=human_size(exc.need), free=human_size(exc.free))
+            return self._t(user_id, "err_disk", need=human_size(exc.need), free=human_size(exc.free))
         if isinstance(exc, FileNotFoundError):
-            return "a part is no longer available — please forward it again"
+            return self._t(user_id, "err_missing")
         first = str(exc).splitlines()[0] if str(exc) else ""
         name = type(exc).__name__
         return f"{name}: {first}"[:200] if first else name

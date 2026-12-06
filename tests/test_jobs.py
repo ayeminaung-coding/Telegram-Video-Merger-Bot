@@ -40,7 +40,7 @@ async def test_happy_path(db, tmp_path):
     assert len(port.videos) == 1
     sent = port.videos[0]
     assert "Drama ep1" in sent["caption"] and "more text" not in sent["caption"]
-    assert "Full version · 3 parts" in sent["caption"]
+    assert "Full version · 🎞 3 parts" in sent["caption"]
     assert sent["duration"] == pytest.approx(3.0, abs=0.4)
     assert (sent["width"], sent["height"]) == (320, 240)
     assert sent["as_document"] is False
@@ -223,3 +223,15 @@ async def test_retry_during_final_edit_is_not_lost(db, tmp_path):
     await runner.run_job(job.id)
     assert db.get_job(job.id).state is JobState.QUEUED
     assert runner.queue_position(job.id) == 1
+
+
+@pytest.mark.ffmpeg
+@requires_ffmpeg
+async def test_job_messages_use_users_language(db, tmp_path):
+    job, port = setup_job(db, tmp_path, clips=False)
+    db.set_language(1, "my")
+    runner = JobRunner(db, cfg_for(tmp_path), port, disk_free=BIG_DISK)
+    await runner.run_job(job.id)
+    text, buttons = port.texts[-1][2], port.texts[-1][3]
+    assert "ပေါင်းလို့ မရပါ" in text and "ပြန် forward" in text
+    assert buttons[0][0][0] == "🔁 ထပ်ကြိုးစားမယ်"

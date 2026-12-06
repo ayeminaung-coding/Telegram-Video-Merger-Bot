@@ -87,3 +87,14 @@ async def test_run_registers_handlers_before_catching_up(tmp_path):
     assert names.count("handler") == 2
     assert names.index("catch_up") > max(i for i, n in enumerate(names) if n == "handler")
     assert names.index("catch_up") < names.index("run")
+
+
+def test_menu_commands_cover_user_commands():
+    from tgmerger.bot import COMMAND, bot_commands
+
+    cmds = bot_commands()
+    names = [c.command for c in cmds]
+    assert {"merge", "list", "cancel", "status", "help", "language", "myid"} <= set(names)
+    for c in cmds:
+        assert COMMAND.match(f"/{c.command}")
+        assert " · " in c.description and len(c.description) <= 256

@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS allowed_users (
     added_by INTEGER NOT NULL,
     added_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id INTEGER PRIMARY KEY,
+    language TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -251,6 +255,15 @@ class Database:
 
     def allowed_users(self) -> set[int]:
         return {r[0] for r in self._q("SELECT user_id FROM allowed_users")}
+
+    # --- per-user settings ------------------------------------------------
+    def get_language(self, user_id: int) -> str | None:
+        rows = self._q("SELECT language FROM user_prefs WHERE user_id=?", (user_id,))
+        return rows[0][0] if rows else None
+
+    def set_language(self, user_id: int, language: str) -> None:
+        self._q("INSERT OR REPLACE INTO user_prefs (user_id, language) VALUES (?,?)",
+                (user_id, language))
 
     # --- meta -------------------------------------------------------------
     def get_meta(self, key: str) -> str | None:

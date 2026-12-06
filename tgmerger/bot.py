@@ -16,10 +16,11 @@ from tgmerger.db import Database
 from tgmerger.jobs import JobRunner
 from tgmerger.port import Buttons, Progress
 from tgmerger.service import BotService, IncomingVideo, Reply
+from tgmerger.strings import MENU_COMMANDS
 
 log = logging.getLogger(__name__)
 
-COMMAND = re.compile(r"^/(start|help|merge|list|cancel|status|myid|users)(@\w+)?\s*$")
+COMMAND = re.compile(r"^/(start|help|merge|list|cancel|status|myid|users|language)(@\w+)?\s*$")
 ADMIN_COMMAND = re.compile(r"^/(allow|deny)(@\w+)?\s+(\d+)\s*$")
 HEARTBEAT_SECONDS = 60
 
@@ -53,6 +54,19 @@ def incoming_video(msg) -> IncomingVideo:
         fwd_post_id=post_id,
         caption_first_line=text.splitlines()[0] if text else None,
     )
+
+
+def bot_commands() -> list:
+    """The commands Telegram lists under the chat's Menu button."""
+    return [types.BotCommand(command=c, description=d) for c, d in MENU_COMMANDS]
+
+
+async def set_menu(client: TelegramClient) -> None:
+    try:
+        await client(functions.bots.SetBotCommandsRequest(
+            scope=types.BotCommandScopeDefault(), lang_code="", commands=bot_commands()))
+    except Exception:
+        log.warning("could not set the command menu", exc_info=True)
 
 
 def to_telethon_buttons(buttons: Buttons | None):
@@ -148,6 +162,7 @@ async def run(cfg: Config, client_factory=TelegramClient) -> None:
                     "status": lambda: service.on_status(user_id),
                     "myid": lambda: service.on_myid(user_id),
                     "users": lambda: service.on_users(user_id),
+                    "language": lambda: service.on_language(user_id),
                 }[cmd]()
             elif m := ADMIN_COMMAND.match(msg.message or ""):
                 handler = service.on_allow if m.group(1) == "allow" else service.on_deny
@@ -163,8 +178,14 @@ async def run(cfg: Config, client_factory=TelegramClient) -> None:
         try:
             reply = await service.on_callback(event.sender_id, event.data.decode(), event.chat_id)
             await event.answer()
-            if reply.text:
-                await event.respond(reply.text)
+            buttons = to_telethon_buttons(reply.buttons)
+            if reply.text and reply.edit:
+                try:
+                    await event.edit(reply.text, buttons=buttons)
+                except MessageNotModifiedError:
+                    pass
+            elif reply.text:
+                await event.respond(reply.text, buttons=buttons)
         except Exception:
             log.exception("error handling button from %s", event.sender_id)
 
@@ -178,6 +199,7 @@ async def run(cfg: Config, client_factory=TelegramClient) -> None:
         await client.start(bot_token=cfg.bot_token)
         me = await client.get_me()
         log.info("logged in as @%s", me.username)
+        await set_menu(client)
         await service.on_startup(time.time())
         await runner.start()
         await client.catch_up()
