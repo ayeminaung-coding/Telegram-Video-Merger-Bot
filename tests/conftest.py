@@ -34,7 +34,8 @@ requires_ffmpeg = pytest.mark.skipif(
 )
 
 
-def make_clip(tmp_path, name, w=320, h=240, seconds=2.0, fps=30, audio=True, codec="libx264"):
+def make_clip(tmp_path, name, w=320, h=240, seconds=2.0, fps=30, audio=True, codec="libx264",
+              gop=None):
     """Generate a small test clip with ffmpeg's built-in test sources."""
     out = tmp_path / name
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -46,6 +47,8 @@ def make_clip(tmp_path, name, w=320, h=240, seconds=2.0, fps=30, audio=True, cod
         args += ["-profile:v", "high", "-preset", "ultrafast"]
     if codec == "libx265":
         args += ["-x265-params", "log-level=error"]
+    if gop:
+        args += ["-g", str(gop)]
     if audio:
         args += ["-c:a", "aac"]
     args.append(str(out))
