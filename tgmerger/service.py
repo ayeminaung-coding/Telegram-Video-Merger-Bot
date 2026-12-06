@@ -6,6 +6,7 @@ Long-lived status messages are sent and edited through the TelegramPort.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -45,11 +46,17 @@ class IncomingVideo:
 
 
 class BotService:
-    def __init__(self, db: Database, cfg: Config, runner, port: TelegramPort):
+    def __init__(self, db: Database, cfg: Config, runner, port: TelegramPort,
+                 summary_delay: float = 2.0):
         self.db = db
         self.cfg = cfg
         self.runner = runner
         self.port = port
+        # "N parts received" message: posted once a burst of forwards goes quiet,
+        # then edited as more parts arrive, so a 40-part forward gives one message.
+        self.summary_delay = summary_delay
+        self._summary_msg: dict[int, tuple[int, int]] = {}  # user -> (chat, message)
+        self._summary_task: dict[int, asyncio.Task] = {}
 
     # --- helpers ------------------------------------------------------------
     def _t(self, key: str, **kw) -> str:
@@ -92,7 +99,43 @@ class BotService:
                        caption_first_line=v.caption_first_line)
         if not self.db.add_video(row):
             return Reply(text=self._t("duplicate"))
+        self._schedule_summary(user_id, chat_id)
         return Reply(react="👍")
+
+    def _schedule_summary(self, user_id: int, chat_id: int) -> None:
+        old = self._summary_task.get(user_id)
+        if old is not None:
+            old.cancel()
+        self._summary_task[user_id] = asyncio.create_task(self._post_summary(user_id, chat_id))
+
+    async def _post_summary(self, user_id: int, chat_id: int) -> None:
+        await asyncio.sleep(self.summary_delay)
+        self._summary_task.pop(user_id, None)
+        waiting = self.db.waiting_videos(user_id)
+        if not waiting:
+            return
+        text = self._t("received", n=len(waiting),
+                       size=human_size(sum(v.file_size for v in waiting)),
+                       duration=human_duration(sum(v.duration for v in waiting)))
+        buttons = [[(self._t("btn_merge"), "merge")]]
+        existing = self._summary_msg.get(user_id)
+        if existing is not None:
+            try:
+                await self.port.edit_text(existing[0], existing[1], text, buttons)
+                return
+            except Exception:
+                log.info("could not edit summary for %s; sending a new one", user_id,
+                         exc_info=True)
+        msg_id = await self._send_safe(chat_id, text, buttons)
+        if msg_id:
+            self._summary_msg[user_id] = (chat_id, msg_id)
+
+    def _drop_summary(self, user_id: int) -> None:
+        """The waiting list was used or cleared: the next forward starts a new message."""
+        task = self._summary_task.pop(user_id, None)
+        if task is not None:
+            task.cancel()
+        self._summary_msg.pop(user_id, None)
 
     # --- commands -----------------------------------------------------------
     async def on_merge(self, user_id: int, chat_id: int) -> Reply:
@@ -117,6 +160,7 @@ class BotService:
         job = self.db.claim_job(user_id, chat_id, 0, state, "as_sent")
         if job is None:
             return Reply(text=self._t("need_two"))
+        self._drop_summary(user_id)
         try:
             if prompt:
                 msg_id = await self.port.send_text(chat_id, self._t("order_prompt"),
@@ -152,6 +196,7 @@ class BotService:
         if job is not None:
             return await self._cancel_job(job)
         n = self.db.clear_waiting(user_id)
+        self._drop_summary(user_id)
         return Reply(text=self._t("cleared", n=n) if n else self._t("nothing_waiting"))
 
     async def _cancel_job(self, job: Job) -> Reply:
@@ -205,7 +250,9 @@ class BotService:
         return Reply(text=self._t("users", ids=", ".join(map(str, ids)) or "-"))
 
     # --- buttons ------------------------------------------------------------
-    async def on_callback(self, user_id: int, data: str) -> Reply:
+    async def on_callback(self, user_id: int, data: str, chat_id: int | None = None) -> Reply:
+        if data == "merge":
+            return await self.on_merge(user_id, chat_id if chat_id is not None else user_id)
         parts = data.split(":")
         try:
             job_id = int(parts[-1])

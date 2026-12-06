@@ -161,7 +161,7 @@ async def run(cfg: Config, client_factory=TelegramClient) -> None:
     @client.on(events.CallbackQuery())
     async def on_button(event):
         try:
-            reply = await service.on_callback(event.sender_id, event.data.decode())
+            reply = await service.on_callback(event.sender_id, event.data.decode(), event.chat_id)
             await event.answer()
             if reply.text:
                 await event.respond(reply.text)

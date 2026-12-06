@@ -15,6 +15,8 @@ async def test_fake_port_records(tmp_path):
     assert ("send_text", 1, "hi") in [c[:3] for c in port.calls]
 
 
+import asyncio
+
 import pytest
 
 from tgmerger.config import load_config
@@ -23,6 +25,11 @@ from tgmerger.states import JobState
 
 BASE = {"API_ID": "1", "API_HASH": "h", "BOT_TOKEN": "t", "ADMIN_ID": "9"}
 NOW = 1_000_000.0
+SUMMARY_DELAY = 0.01
+
+
+async def settle():
+    await asyncio.sleep(SUMMARY_DELAY * 5)
 
 
 class StubRunner:
@@ -55,7 +62,7 @@ def svc(db, fake_port):
 
 def make_svc(db, port, **env):
     cfg = load_config({**BASE, "ALLOWED_USER_IDS": "1,2", **{k: str(v) for k, v in env.items()}})
-    return BotService(db, cfg, StubRunner(), port)
+    return BotService(db, cfg, StubRunner(), port, summary_delay=SUMMARY_DELAY)
 
 
 def vid(user=1, mid=1, doc=None, post=None, size=1000):
@@ -312,3 +319,55 @@ async def test_merge_releases_job_if_status_message_fails(db, fake_port):
     assert db.active_job(1) is None
     assert len(db.waiting_videos(1)) == 2
     assert svc.runner.enqueued == []
+
+
+async def test_received_summary_after_forwarding(svc, fake_port):
+    for m in (1, 2, 3):
+        await svc.on_video(1, 1, vid(mid=m))
+    await settle()
+    sends = [c for c in fake_port.calls if c[0] == "send_text"]
+    assert len(sends) == 1
+    _, chat, text, buttons = sends[0]
+    assert chat == 1 and "3 parts received" in text and "/merge" in text
+    assert buttons == [[("🔀 Merge now", "merge")]]
+
+
+async def test_received_summary_is_edited_not_resent(svc, fake_port):
+    await svc.on_video(1, 1, vid(mid=1))
+    await settle()
+    await svc.on_video(1, 1, vid(mid=2))
+    await settle()
+    assert [c[0] for c in fake_port.calls] == ["send_text", "edit_text"]
+    first_id = fake_port.texts[0][1]
+    assert fake_port.texts[-1][1] == first_id and "2 parts received" in fake_port.texts[-1][2]
+
+
+async def test_merge_button_starts_merge(svc, db, fake_port):
+    await svc.on_video(1, 1, vid(mid=1))
+    await svc.on_video(1, 1, vid(mid=2))
+    await settle()
+    await svc.on_callback(1, "merge", chat_id=1)
+    job = db.active_job(1)
+    assert job is not None and svc.runner.enqueued == [job.id]
+
+
+async def test_merge_drops_pending_summary(svc, fake_port):
+    await svc.on_video(1, 1, vid(mid=1))
+    await svc.on_video(1, 1, vid(mid=2))
+    await svc.on_merge(1, 1)
+    await settle()
+    assert not any("parts received" in c[2] for c in fake_port.calls if c[0] == "send_text")
+
+
+async def test_next_batch_after_merge_gets_new_summary(svc, fake_port):
+    await svc.on_video(1, 1, vid(mid=1))
+    await svc.on_video(1, 1, vid(mid=2))
+    await settle()
+    await svc.on_merge(1, 1)
+    job_id = svc.db.active_job(1).id
+    svc.db.set_state(job_id, JobState.RUNNING)
+    svc.db.set_state(job_id, JobState.DONE)
+    await svc.on_video(1, 1, vid(mid=3))
+    await settle()
+    summaries = [c for c in fake_port.calls if c[0] == "send_text" and "received" in c[2]]
+    assert len(summaries) == 2 and "1 parts received" in summaries[1][2]

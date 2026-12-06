@@ -22,6 +22,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "duplicate": "🔁 This video is already in your list.",
         "parts_limit": "⚠️ Up to {max} parts per merge. Send /merge, or /cancel to start over.",
         "need_two": "Forward at least 2 videos to merge.",
+        "received": ("📥 {n} parts received · {size} · {duration}\n"
+                     "Forward more parts, or press Merge (or send /merge) when all are in."),
+        "btn_merge": "🔀 Merge now",
         "already_merging": "⏳ Your merge is still in progress. Please wait, or send /cancel.",
         "queue_full": "🚦 The bot is busy right now. Please try again later.",
         "too_big": "⚠️ These parts add up to {size}. One merge can be at most {max}.",
@@ -68,6 +71,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "duplicate": "🔁 ဒီဗီဒီယိုက စာရင်းထဲမှာ ရှိပြီးသားပါ။",
         "parts_limit": "⚠️ တစ်ကြိမ်ကို အပိုင်း {max} ခုအထိသာ ရပါတယ်။ /merge ပို့ပါ (သို့) /cancel နဲ့ ပြန်စပါ။",
         "need_two": "ပေါင်းဖို့ ဗီဒီယို အနည်းဆုံး ၂ ခု forward လုပ်ပေးပါ။",
+        "received": ("📥 အပိုင်း {n} ခု ရောက်ပြီ · {size} · {duration}\n"
+                     "ကျန်တဲ့အပိုင်းတွေ ဆက် forward လုပ်ပါ။ အားလုံးရောက်ရင် Merge ကိုနှိပ်ပါ (သို့) /merge ပို့ပါ။"),
+        "btn_merge": "🔀 ပေါင်းမယ်",
         "already_merging": "⏳ သင့်ဗီဒီယိုကို ပေါင်းနေဆဲပါ။ ပြီးတဲ့အထိ စောင့်ပေးပါ (သို့) /cancel ပို့ပါ။",
         "queue_full": "🚦 Bot အလုပ်များနေပါတယ်။ ခဏနေမှ ပြန်ကြိုးစားပေးပါ။",
         "too_big": "⚠️ အပိုင်းတွေ စုစုပေါင်း {size} ရှိပါတယ်။ တစ်ကြိမ်ကို {max} အထိသာ ပေါင်းနိုင်ပါတယ်။",

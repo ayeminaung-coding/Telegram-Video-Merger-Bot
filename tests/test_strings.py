@@ -8,7 +8,7 @@ REQUIRED = {
     "btn_cancel", "btn_retry", "btn_discard", "downloading", "merging", "uploading",
     "done_caption", "failed", "err_disk", "cancelled", "cleared", "nothing_waiting",
     "list", "status_none", "status", "myid", "restarted", "offline_warn", "allowed",
-    "denied", "users",
+    "denied", "users", "received", "btn_merge",
 }
 
 

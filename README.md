@@ -6,7 +6,8 @@ video**.
 
 ```
 You:  [forward part 1] [part 2] ... [finale]     ← the bot reacts 👍 to each
-You:  /merge
+Bot:  📥 41 parts received · 1.2 GB · 3h 12m      [🔀 Merge now]
+You:  /merge   (or press the button)
 Bot:  ⏳ Queued · 41 parts · 1.2 GB · position 1
 Bot:  ⬇️ Downloading 12/41 (310 MB / 1.2 GB)
 Bot:  🔧 Merging… (2 parts need converting)
