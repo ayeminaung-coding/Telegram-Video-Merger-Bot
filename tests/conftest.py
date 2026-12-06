@@ -54,3 +54,55 @@ def make_clip(tmp_path, name, w=320, h=240, seconds=2.0, fps=30, audio=True, cod
     args.append(str(out))
     subprocess.run(args, check=True)
     return out
+
+
+class FakePort:
+    """Records every call; download_video copies a configured local clip."""
+
+    def __init__(self, clips=None, fail_download=None):
+        self.clips = dict(clips or {})  # (chat_id, message_id) -> Path
+        self.fail_download = fail_download  # exception to raise, or None
+        self.calls = []
+        self.texts = []  # (chat_id, msg_id, text, buttons) for send and edit
+        self.videos = []  # dicts of send_video arguments
+        self.downloads = []  # (chat_id, message_id)
+        self._next_id = 1000
+        self.on_download = None  # optional async hook(chat_id, message_id)
+
+    async def download_video(self, chat_id, message_id, dest, progress):
+        self.calls.append(("download_video", chat_id, message_id))
+        self.downloads.append((chat_id, message_id))
+        if self.on_download:
+            await self.on_download(chat_id, message_id)
+        if self.fail_download:
+            raise self.fail_download
+        src = self.clips.get((chat_id, message_id))
+        if src is None:
+            raise FileNotFoundError(f"message {message_id} not found")
+        data = src.read_bytes()
+        dest.write_bytes(data)
+        progress(len(data), len(data))
+        return dest
+
+    async def send_video(self, chat_id, path, caption, duration, width, height, thumb,
+                         as_document, progress):
+        self.calls.append(("send_video", chat_id, caption))
+        self.videos.append(dict(chat_id=chat_id, path=path, size=path.stat().st_size,
+                                caption=caption, duration=duration, width=width,
+                                height=height, thumb=thumb, as_document=as_document))
+        progress(1, 1)
+
+    async def send_text(self, chat_id, text, buttons=None):
+        self._next_id += 1
+        self.calls.append(("send_text", chat_id, text, buttons))
+        self.texts.append((chat_id, self._next_id, text, buttons))
+        return self._next_id
+
+    async def edit_text(self, chat_id, msg_id, text, buttons=None):
+        self.calls.append(("edit_text", chat_id, text, buttons))
+        self.texts.append((chat_id, msg_id, text, buttons))
+
+
+@pytest.fixture
+def fake_port():
+    return FakePort()
