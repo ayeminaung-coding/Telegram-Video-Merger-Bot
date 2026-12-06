@@ -60,7 +60,7 @@ API stops at 20 MB.
 ### Linux (Ubuntu/Debian)
 ```bash
 sudo apt install python3 python3-venv ffmpeg git
-git clone <this repository URL> tgmerger && cd tgmerger
+git clone https://github.com/ayeminaung-coding/Telegram-Video-Merger-Bot.git tgmerger && cd tgmerger
 python3 -m venv .venv && . .venv/bin/activate
 pip install .
 ```
@@ -68,7 +68,7 @@ pip install .
 ### macOS
 ```bash
 brew install python ffmpeg git
-git clone <this repository URL> tgmerger && cd tgmerger
+git clone https://github.com/ayeminaung-coding/Telegram-Video-Merger-Bot.git tgmerger && cd tgmerger
 python3 -m venv .venv && . .venv/bin/activate
 pip install .
 ```
