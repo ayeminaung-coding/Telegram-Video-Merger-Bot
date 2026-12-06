@@ -181,3 +181,45 @@ async def test_split_when_over_limit(db, tmp_path, monkeypatch):
     captions = [v["caption"] for v in port.videos]
     assert captions[0].endswith(f"(1/{n})") and captions[-1].endswith(f"({n}/{n})")
     assert all(v["size"] <= limit for v in port.videos)
+
+
+async def test_progress_has_cancel_button(db, tmp_path):
+    job, _ = setup_job(db, tmp_path, n=2, clips=False)
+
+    class OnceProgress(FakePort):
+        async def download_video(self, chat_id, message_id, dest, progress):
+            progress(1, 2)
+            await asyncio.sleep(0)
+            raise FileNotFoundError("stop")
+
+    port = OnceProgress()
+    await JobRunner(db, cfg_for(tmp_path), port, disk_free=BIG_DISK).run_job(job.id)
+    downloading = [t for t in port.texts if t[2].startswith("⬇️")]
+    assert downloading and downloading[0][3] == [[("❌ Cancel", f"cancel:{job.id}")]]
+
+
+async def test_cancel_job_unknown_to_runner_releases(db, tmp_path):
+    job, port = setup_job(db, tmp_path, clips=False)  # queued in DB, never enqueued
+    runner = JobRunner(db, cfg_for(tmp_path), port, disk_free=BIG_DISK)
+    assert runner.cancel(job.id) is True
+    assert db.get_job(job.id) is None
+    assert len(db.waiting_videos(1)) == 3
+
+
+async def test_retry_during_final_edit_is_not_lost(db, tmp_path):
+    job, _ = setup_job(db, tmp_path, clips=False)
+    holder = {}
+
+    class RetryOnFail(FakePort):
+        async def edit_text(self, chat_id, msg_id, text, buttons=None):
+            await super().edit_text(chat_id, msg_id, text, buttons)
+            if text.startswith("❌") and not holder.get("done"):
+                holder["done"] = True
+                db.set_state(job.id, JobState.QUEUED)  # what the Retry button does
+                holder["runner"].enqueue(job.id)
+
+    runner = JobRunner(db, cfg_for(tmp_path), RetryOnFail(), disk_free=BIG_DISK)
+    holder["runner"] = runner
+    await runner.run_job(job.id)
+    assert db.get_job(job.id).state is JobState.QUEUED
+    assert runner.queue_position(job.id) == 1

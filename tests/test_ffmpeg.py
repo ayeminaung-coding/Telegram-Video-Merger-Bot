@@ -1,4 +1,5 @@
 import asyncio
+import subprocess
 import time
 
 import pytest
@@ -119,3 +120,39 @@ async def test_cancel_kills(tmp_path):
     with pytest.raises(JobCancelled):
         await asyncio.wait_for(task, 5)
     assert time.monotonic() - started < 3
+
+
+async def _stream_duration(path, sel):
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-select_streams", sel, "-show_entries", "packet=pts_time,duration_time",
+        "-of", "csv=p=0", str(path), stdout=asyncio.subprocess.PIPE)
+    out, _ = await proc.communicate()
+    rows = [r.split(",") for r in out.decode().split() if r.count(",") >= 1]
+    total = sum(float(d) for _, d, *rest in rows if d not in ("", "N/A"))
+    return total
+
+
+async def test_prepare_part_pads_short_audio_to_video_length(tmp_path):
+    src_path = tmp_path / "short_audio.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30",
+                    "-f", "lavfi", "-i", "sine=sample_rate=44100", "-t", "3",
+                    "-filter_complex", "[1:a]atrim=0:2.6[a]", "-map", "0:v", "-map", "[a]",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(src_path)],
+                   check=True)
+    src = await probe(src_path)
+    target = choose_target([src], "fast").fingerprint
+    out = await prepare_part(src, tmp_path / "p.ts", target, reencode_video=False)
+    audio = await _stream_duration(out, "a:0")
+    video = await _stream_duration(out, "v:0")
+    assert audio == pytest.approx(video, abs=0.1)
+
+
+async def test_thumbnail_fits_320_box_for_portrait(tmp_path):
+    src = make_clip(tmp_path, "port.mp4", w=720, h=1280, seconds=1)
+    th = await thumbnail(src, tmp_path / "t.jpg", 0.5)
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0",
+        str(th), stdout=asyncio.subprocess.PIPE)
+    out, _ = await proc.communicate()
+    w, h = map(int, out.decode().strip().split(","))
+    assert w <= 320 and h <= 320 and h == 320

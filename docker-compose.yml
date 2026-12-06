@@ -1,6 +1,9 @@
 services:
   tgmerger:
     build: .
+    # Run as your own user so the bot can write ./data and ./downloads.
+    # On Linux, if your user ID isn't 1000: UID=$(id -u) GID=$(id -g) docker compose up -d
+    user: "${UID:-1000}:${GID:-1000}"
     env_file: .env
     environment:
       DATA_DIR: /app/data

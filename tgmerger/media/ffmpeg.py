@@ -69,7 +69,10 @@ async def prepare_part(src: ProbeResult, dst: Path, target: VideoFingerprint,
     it has none) and video either copied or re-encoded to match target."""
     args = ["-i", str(src.path)]
     if src.has_audio:
-        args += ["-map", "0:v:0", "-map", "0:a:0"]
+        # Pad short audio with silence and stop at the video's end, so every part's
+        # audio is exactly as long as its video and joins don't drift.
+        args += ["-map", "0:v:0", "-map", "0:a:0",
+                 "-af", "aresample=async=1:first_pts=0,apad", "-shortest"]
     else:
         args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                  "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
@@ -116,5 +119,5 @@ async def cut(src: Path, dst: Path, start: float, end: float,
 
 async def thumbnail(src: Path, dst: Path, at: float) -> Path:
     await run_ffmpeg(["-ss", f"{at:.3f}", "-i", str(src), "-frames:v", "1",
-                      "-vf", "scale=320:-2", str(dst)])
+                      "-vf", "scale=320:320:force_original_aspect_ratio=decrease", str(dst)])
     return dst

@@ -47,3 +47,43 @@ def test_to_telethon_buttons():
     d = rows[0][0].to_dict()
     assert d["text"] == "A" and d["type"]["data"] == b"ord:as:1"
     assert to_telethon_buttons(None) is None
+
+
+async def test_run_registers_handlers_before_catching_up(tmp_path):
+    from types import SimpleNamespace as NS
+
+    from tgmerger.bot import run
+    from tgmerger.config import load_config
+
+    order = []
+
+    class FakeClient:
+        def __init__(self, session, api_id, api_hash, catch_up=False):
+            order.append(("init", catch_up))
+
+        def on(self, event):
+            def deco(fn):
+                order.append(("handler", type(event).__name__))
+                return fn
+            return deco
+
+        async def start(self, bot_token=None):
+            order.append(("start",))
+
+        async def get_me(self):
+            return NS(username="testbot")
+
+        async def catch_up(self):
+            order.append(("catch_up",))
+
+        async def run_until_disconnected(self):
+            order.append(("run",))
+
+    cfg = load_config({"API_ID": "1", "API_HASH": "h", "BOT_TOKEN": "t", "ADMIN_ID": "9",
+                       "DATA_DIR": str(tmp_path / "data"), "DOWNLOAD_DIR": str(tmp_path / "dl")})
+    await run(cfg, client_factory=FakeClient)
+    names = [o[0] for o in order]
+    assert order[0] == ("init", False)  # no automatic catch-up before handlers exist
+    assert names.count("handler") == 2
+    assert names.index("catch_up") > max(i for i, n in enumerate(names) if n == "handler")
+    assert names.index("catch_up") < names.index("run")

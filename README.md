@@ -118,8 +118,11 @@ Each member sends `/myid` to the bot and gives you the number. Then either:
 
 **Docker (any OS):**
 ```bash
+mkdir -p data downloads        # create these first so they belong to you
 docker compose up -d --build
 ```
+On Linux, if your user ID isn't 1000 (check with `id -u`), start it with
+`UID=$(id -u) GID=$(id -g) docker compose up -d --build`.
 This restarts automatically after reboots (`restart: unless-stopped`). Your
 login and database stay in `./data`.
 

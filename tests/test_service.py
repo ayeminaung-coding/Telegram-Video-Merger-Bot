@@ -288,3 +288,27 @@ async def test_startup_resends_order_prompt(svc, db, fake_port):
     sent = [c for c in fake_port.calls if c[0] == "send_text"]
     assert sent and sent[0][3][0][0][1] == f"ord:as:{job.id}"
     assert db.get_job(job.id).status_msg_id == fake_port.texts[-1][1]
+
+
+async def test_queued_message_has_cancel_button(svc, db, fake_port):
+    for m in (1, 2):
+        await svc.on_video(1, 1, vid(mid=m))
+    await svc.on_merge(1, 1)
+    job = db.active_job(1)
+    assert fake_port.texts[-1][3] == [[("❌ Cancel", f"cancel:{job.id}")]]
+
+
+async def test_merge_releases_job_if_status_message_fails(db, fake_port):
+    svc = make_svc(db, fake_port)
+    for m in (1, 2):
+        await svc.on_video(1, 1, vid(mid=m))
+
+    async def boom(*a, **k):
+        raise RuntimeError("telegram down")
+
+    fake_port.send_text = boom
+    with pytest.raises(RuntimeError):
+        await svc.on_merge(1, 1)
+    assert db.active_job(1) is None
+    assert len(db.waiting_videos(1)) == 2
+    assert svc.runner.enqueued == []

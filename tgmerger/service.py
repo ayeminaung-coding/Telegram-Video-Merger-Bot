@@ -72,9 +72,13 @@ class BotService:
         return self._t("queued", n=len(videos), size=human_size(sum(v.file_size for v in videos)),
                        position=position if position is not None else "-")
 
+    def _cancel_buttons(self, job_id: int) -> Buttons:
+        return [[(self._t("btn_cancel"), f"cancel:{job_id}")]]
+
     async def _queue(self, job: Job) -> None:
         self.runner.enqueue(job.id)
-        await self.port.edit_text(job.chat_id, job.status_msg_id, self._queued_text(job))
+        await self.port.edit_text(job.chat_id, job.status_msg_id, self._queued_text(job),
+                                  self._cancel_buttons(job.id))
 
     # --- intake -------------------------------------------------------------
     async def on_video(self, user_id: int, chat_id: int, v: IncomingVideo) -> Reply:
@@ -113,14 +117,20 @@ class BotService:
         job = self.db.claim_job(user_id, chat_id, 0, state, "as_sent")
         if job is None:
             return Reply(text=self._t("need_two"))
-        if prompt:
-            msg_id = await self.port.send_text(chat_id, self._t("order_prompt"),
-                                               self._order_buttons(job.id))
-            self.db.set_status_msg(job.id, msg_id)
-            return Reply()
-        position = self.runner.queued_count() + 1
-        msg_id = await self.port.send_text(chat_id, self._t(
-            "queued", n=len(waiting), size=human_size(total), position=position))
+        try:
+            if prompt:
+                msg_id = await self.port.send_text(chat_id, self._t("order_prompt"),
+                                                   self._order_buttons(job.id))
+                self.db.set_status_msg(job.id, msg_id)
+                return Reply()
+            position = self.runner.queued_count() + 1
+            msg_id = await self.port.send_text(chat_id, self._t(
+                "queued", n=len(waiting), size=human_size(total), position=position),
+                self._cancel_buttons(job.id))
+        except BaseException:
+            # No status message means nobody could ever see or cancel this job.
+            self.db.release_job(job.id)
+            raise
         self.db.set_status_msg(job.id, msg_id)
         self.runner.enqueue(job.id)
         return Reply()

@@ -54,6 +54,7 @@ class JobRunner:
         self._cancel: dict[int, asyncio.Event] = {}
         self._wakeup: asyncio.Event | None = None
         self._workers: list[asyncio.Task] = []
+        self._completed: dict[int, bool] = {}
 
     # --- queue --------------------------------------------------------------
     async def start(self) -> None:
@@ -91,6 +92,9 @@ class JobRunner:
             return True
         if job_id in self._order:
             self._order.remove(job_id)
+        job = self.db.get_job(job_id)
+        if job is not None and job.state is JobState.QUEUED:
+            # Also covers a queued job the runner never heard of (e.g. lost enqueue).
             self.db.set_state(job_id, JobState.CANCELLED)
             self.db.release_job(job_id)
             return True
@@ -134,38 +138,62 @@ class JobRunner:
         edits: set[asyncio.Task] = set()
         throttle = Throttle(5.0, clock=self.clock)
 
-        def status(text: str, buttons: Buttons | None = None, force: bool = False) -> None:
+        cancel_button = [[(self._t("btn_cancel"), f"cancel:{job_id}")]]
+
+        def status(text: str, buttons: Buttons | None = None, force: bool = False,
+                   cancellable: bool = True) -> None:
+            if buttons is None and cancellable:
+                buttons = cancel_button
             if force or throttle.ready():
                 task = asyncio.create_task(self._safe_edit(job.chat_id, job.status_msg_id,
                                                            text, buttons))
                 edits.add(task)
                 task.add_done_callback(edits.discard)
 
+        error: Exception | None = None
+        cancelled = False
         try:
-            self.db.set_state(job_id, JobState.RUNNING)
-            await self._pipeline(job, workdir, cancel, status)
+            try:
+                self.db.set_state(job_id, JobState.RUNNING)
+                await self._pipeline(job, workdir, cancel, status)
+            except JobCancelled:
+                cancelled = True
+            except Exception as exc:  # report every failure to the user
+                log.warning("job %s failed", job_id, exc_info=True)
+                error = exc
             await self._drain(edits)
-            self.db.set_state(job_id, JobState.DONE)
-            self.db.delete_job(job_id)
-        except JobCancelled:
-            await self._drain(edits)
+        finally:
+            # Clean up and leave the running set *before* telling the user, so a
+            # Retry pressed right away is queued instead of ignored.
+            shutil.rmtree(workdir, ignore_errors=True)
+            self._cancel.pop(job_id, None)
+            if not (cancelled or error):
+                self._finish(job_id)
+
+        if cancelled:
             self.db.set_state(job_id, JobState.CANCELLED)
             self.db.release_job(job_id)
+            self._running.discard(job_id)
             await self._safe_edit(job.chat_id, job.status_msg_id, self._t("cancelled"))
-        except Exception as exc:  # report every failure to the user
-            log.warning("job %s failed", job_id, exc_info=True)
-            await self._drain(edits)
-            reason = self._reason(exc)
+        elif error is not None:
+            reason = self._reason(error)
             self.db.set_state(job_id, JobState.FAILED, error=reason)
+            self._running.discard(job_id)
             await self._safe_edit(
                 job.chat_id, job.status_msg_id, self._t("failed", reason=reason),
                 [[(self._t("btn_retry"), f"retry:{job_id}"),
                   (self._t("btn_discard"), f"discard:{job_id}")]],
             )
+
+    def _finish(self, job_id: int) -> None:
+        """Mark a job done if it completed; always leave the running set."""
+        try:
+            job = self.db.get_job(job_id)
+            if job is not None and job.state is JobState.RUNNING and self._completed.pop(job_id, False):
+                self.db.set_state(job_id, JobState.DONE)
+                self.db.delete_job(job_id)
         finally:
-            shutil.rmtree(workdir, ignore_errors=True)
             self._running.discard(job_id)
-            self._cancel.pop(job_id, None)
 
     async def _pipeline(self, job: Job, workdir: Path, cancel: asyncio.Event, status) -> None:
         videos = order_videos(self.db.job_videos(job.id), job.mode)
@@ -237,7 +265,8 @@ class JobRunner:
                                      info.video.height, thumb, self.cfg.send_as == "document",
                                      on_upload),
                 cancel)
-        status(caption, force=True)
+        status(caption, force=True, cancellable=False)
+        self._completed[job.id] = True
 
     # --- helpers --------------------------------------------------------------
     @staticmethod

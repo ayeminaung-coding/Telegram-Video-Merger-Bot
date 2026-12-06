@@ -118,20 +118,17 @@ async def _apply(client: TelegramClient, event, reply: Reply) -> None:
         await event.respond(reply.text, buttons=to_telethon_buttons(reply.buttons))
 
 
-async def run(cfg: Config) -> None:
+async def run(cfg: Config, client_factory=TelegramClient) -> None:
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     cfg.download_dir.mkdir(parents=True, exist_ok=True)
-    client = TelegramClient(str(cfg.data_dir / "bot"), cfg.api_id, cfg.api_hash, catch_up=True)
-    await client.start(bot_token=cfg.bot_token)
-    me = await client.get_me()
-    log.info("logged in as @%s", me.username)
-
+    # catch_up=False: missed updates are fetched explicitly (client.catch_up()) only
+    # after the handlers below exist; otherwise Telethon replays them into an empty
+    # handler list and the forwarded parts are silently lost.
+    client = client_factory(str(cfg.data_dir / "bot"), cfg.api_id, cfg.api_hash, catch_up=False)
     db = Database(cfg.data_dir / "bot.db")
     port = TelethonPort(client)
     runner = JobRunner(db, cfg, port)
     service = BotService(db, cfg, runner, port)
-    await service.on_startup(time.time())
-    await runner.start()
 
     @client.on(events.NewMessage(incoming=True, func=lambda e: e.is_private))
     async def on_message(event):
@@ -176,11 +173,19 @@ async def run(cfg: Config) -> None:
             service.heartbeat(time.time())
             await asyncio.sleep(HEARTBEAT_SECONDS)
 
-    beat = asyncio.create_task(heartbeat())
-    log.info("bot is running")
+    beat = None
     try:
+        await client.start(bot_token=cfg.bot_token)
+        me = await client.get_me()
+        log.info("logged in as @%s", me.username)
+        await service.on_startup(time.time())
+        await runner.start()
+        await client.catch_up()
+        beat = asyncio.create_task(heartbeat())
+        log.info("bot is running")
         await client.run_until_disconnected()
     finally:
-        beat.cancel()
+        if beat:
+            beat.cancel()
         await runner.stop()
         db.close()
