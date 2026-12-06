@@ -231,6 +231,12 @@ class Database:
             self._conn.execute("DELETE FROM videos WHERE job_id=?", (job_id,))
             self._conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
 
+    def release_job(self, job_id: int) -> None:
+        """Put the job's videos back in the waiting list and delete the job."""
+        with self._lock:
+            self._conn.execute("UPDATE videos SET job_id=NULL WHERE job_id=?", (job_id,))
+            self._conn.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+
     # --- access -----------------------------------------------------------
     def allow_user(self, user_id: int, added_by: int) -> None:
         self._q(

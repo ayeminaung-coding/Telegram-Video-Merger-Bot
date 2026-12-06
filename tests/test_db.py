@@ -132,3 +132,12 @@ def test_reopen_keeps_data(tmp_path):
     d2 = Database(tmp_path / "x.db")
     assert len(d2.waiting_videos(1)) == 1
     d2.close()
+
+
+def test_release_job_returns_videos(db):
+    for mid in (1, 2):
+        db.add_video(make_video(message_id=mid))
+    job = db.claim_job(1, 1, 5, JobState.AWAITING_ORDER, "as_sent")
+    db.release_job(job.id)
+    assert db.get_job(job.id) is None
+    assert [v.message_id for v in db.waiting_videos(1)] == [1, 2]
