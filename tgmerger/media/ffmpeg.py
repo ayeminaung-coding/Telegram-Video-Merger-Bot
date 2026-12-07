@@ -27,19 +27,30 @@ class JobCancelled(Exception):
     pass
 
 
+async def _read_stderr(stream: asyncio.StreamReader, tail: deque[str]) -> None:
+    """Drain stream to EOF, keeping its last lines in tail.
+
+    Reads raw chunks, not lines: ffmpeg ends progress updates with '\\r', so a long
+    encode writes far more than readline()'s 64 KiB limit without a '\\n'. A
+    readline-based reader dies there, the pipe fills, ffmpeg blocks writing to it,
+    and proc.wait() never returns.
+    """
+    pending = b""
+    while chunk := await stream.read(65536):
+        *lines, pending = (pending + chunk).replace(b"\r", b"\n").split(b"\n")
+        tail.extend(s for s in (ln.decode(errors="replace").rstrip() for ln in lines) if s)
+    if pending.strip():
+        tail.append(pending.decode(errors="replace").rstrip())
+
+
 async def run_ffmpeg(args: list[str], cancel: asyncio.Event | None = None) -> None:
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg", "-hide_banner", "-nostdin", "-y", *args,
         stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
     )
     tail: deque[str] = deque(maxlen=20)
-
-    async def read_stderr() -> None:
-        assert proc.stderr is not None
-        async for line in proc.stderr:
-            tail.append(line.decode(errors="replace").rstrip())
-
-    reader = asyncio.create_task(read_stderr())
+    assert proc.stderr is not None
+    reader = asyncio.create_task(_read_stderr(proc.stderr, tail))
     waiter = asyncio.create_task(proc.wait())
     cancel_wait = asyncio.create_task(cancel.wait()) if cancel else None
     try:

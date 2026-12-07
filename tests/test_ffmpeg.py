@@ -156,3 +156,22 @@ async def test_thumbnail_fits_320_box_for_portrait(tmp_path):
     out, _ = await proc.communicate()
     w, h = map(int, out.decode().strip().split(","))
     assert w <= 320 and h <= 320 and h == 320
+
+
+async def test_stderr_reader_survives_long_progress_without_newlines():
+    """ffmpeg ends progress updates with '\\r', not '\\n'. A long re-encode writes far
+    more than asyncio's 64 KiB line limit between newlines; the reader must keep
+    draining (or ffmpeg blocks on a full pipe and the job hangs forever)."""
+    from collections import deque
+
+    from tgmerger.media.ffmpeg import _read_stderr
+
+    stream = asyncio.StreamReader()
+    progress = b"frame=  100 fps=110 q=26.0 size=  1234KiB time=00:00:04.00 speed=3.7x    \r"
+    stream.feed_data(progress * 3000)  # ~230 KiB, no '\n'
+    stream.feed_data(b"[aac @ 0x1] real error here\n")
+    stream.feed_eof()
+    tail: deque[str] = deque(maxlen=20)
+    await asyncio.wait_for(_read_stderr(stream, tail), timeout=5)
+    assert stream.at_eof()
+    assert tail[-1] == "[aac @ 0x1] real error here"
